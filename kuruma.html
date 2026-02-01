@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ネバーエンディングロード - Mobile Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; font-family: 'Arial Black', sans-serif; touch-action: none; }
+        canvas { display: block; background: #228B22; }
+        #ui { position: absolute; top: 10px; width: 100%; text-align: center; color: white; pointer-events: none; text-shadow: 2px 2px #000; }
+        #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #333; text-align: center; background: rgba(255,255,255,0.95); padding: 25px; border-radius: 15px; border: 4px solid #444; width: 80%; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div style="font-size: 30px;"><span id="scoreText">0</span>m</div>
+        <div id="levelText" style="color: yellow; font-size: 16px;">LV1: SUNSHINE DRIVE</div>
+    </div>
+    <div id="msg"><h2>NEVER ENDING ROAD</h2>画面を左右にスライドして操作！<br>コースアウトで終了です。<br><br>画面をタップしてスタート</div>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreText = document.getElementById('scoreText');
+const levelText = document.getElementById('levelText');
+const msg = document.getElementById('msg');
+
+// スマホ画面サイズに合わせる
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let score = 0, level = 1, speed = 7, gameStarted = false, gameOver = false;
+let carX = canvas.width / 2, targetX = canvas.width / 2;
+let roadNodes = [];
+let scenery = [];
+const numNodes = 35; 
+const nodeStep = canvas.height / (numNodes - 1);
+
+let currentRoadX = canvas.width / 2;
+let curveVel = 0;
+for (let i = 0; i < numNodes; i++) roadNodes.push({ x: canvas.width / 2, w: canvas.width * 0.4 });
+
+// サウンド（スマホの制限対策）
+let audioCtx;
+function initAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function beep(f, t, d, v) {
+    if (!audioCtx || gameOver) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = t; o.frequency.value = f;
+    g.gain.setValueAtTime(v, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + d);
+}
+
+// タッチ操作
+window.addEventListener('touchstart', e => {
+    initAudio();
+    if (!gameStarted) { gameStarted = true; msg.style.display = 'none'; update(); }
+    if (gameOver) location.reload();
+    targetX = e.touches[0].clientX;
+});
+window.addEventListener('touchmove', e => {
+    if (gameStarted) targetX = e.touches[0].clientX;
+    e.preventDefault();
+}, { passive: false });
+
+function spawnScenery() {
+    if (Math.random() < 0.1) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const rw = roadNodes[0].w;
+        scenery.push({
+            xOffset: side * (rw / 2 + 40 + Math.random() * 60),
+            roadXRef: roadNodes[0].x,
+            y: -50,
+            type: Math.floor(Math.random() * 4),
+            color: `hsl(${Math.random() * 360}, 60%, 60%)`
+        });
+    }
+}
+
+function update() {
+    if (gameOver) return;
+    score++;
+    scoreText.innerText = score;
+
+    curveVel += (Math.random() - 0.5) * 1.8;
+    curveVel *= 0.92;
+    currentRoadX += curveVel;
+    
+    const margin = canvas.width * 0.2;
+    if (currentRoadX < margin) { currentRoadX = margin; curveVel *= -0.5; }
+    if (currentRoadX > canvas.width - margin) { currentRoadX = canvas.width - margin; curveVel *= -0.5; }
+
+    roadNodes.unshift({ x: currentRoadX, w: roadNodes[0].w });
+    roadNodes.pop();
+
+    spawnScenery();
+    scenery.forEach(s => s.y += speed);
+    scenery = scenery.filter(s => s.y < canvas.height + 50);
+
+    // 車の追従（スマホ用に少し反応を速める）
+    carX += (targetX - carX) * 0.2;
+
+    if (score % 600 === 0) {
+        level++;
+        speed += 1.2;
+        roadNodes.forEach(n => n.w = Math.max(canvas.width * 0.15, n.w * 0.9));
+        levelText.innerText = `LV${level}: ${["", "SPORTS", "AERO", "ULTIMATE", "LEGEND"][level-1] || "MAX SPEED"}`;
+        beep(800, 'square', 0.2, 0.05);
+    }
+
+    const p = roadNodes[numNodes - 8]; 
+    if (Math.abs(carX - p.x) > p.w / 2) {
+        gameOver = true;
+        beep(150, 'sawtooth', 0.5, 0.1);
+        msg.innerHTML = `CRASH!<br>DISTANCE: ${score}m<br><br>タップでリトライ`;
+        msg.style.display = 'block';
+    }
+
+    draw();
+    if (score % 6 === 0) beep(60 + speed * 2, 'sawtooth', 0.05, 0.01);
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 芝生
+    ctx.fillStyle = "#2e8b57";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 道路
+    for (let i = 0; i < numNodes - 1; i++) {
+        const p1 = roadNodes[i];
+        const p2 = roadNodes[i+1];
+        const y1 = i * nodeStep;
+        const y2 = (i + 1) * nodeStep;
+
+        ctx.fillStyle = i % 2 === 0 ? "#666" : "#777";
+        ctx.beginPath();
+        ctx.moveTo(p1.x - p1.w/2, y1);
+        ctx.lineTo(p1.x + p1.w/2, y1);
+        ctx.lineTo(p2.x + p2.w/2, y2);
+        ctx.lineTo(p2.x - p2.w/2, y2);
+        ctx.fill();
+
+        if ((i + Math.floor(score/5)) % 6 === 0) {
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(p1.x - 2, y1, 4, nodeStep);
+        }
+    }
+
+    // 背景物
+    scenery.forEach(s => {
+        ctx.fillStyle = s.color;
+        let drawX = s.roadXRef + s.xOffset;
+        if (s.type === 0) { // 木
+            ctx.fillStyle = "#8b4513"; ctx.fillRect(drawX - 3, s.y, 6, 15);
+            ctx.fillStyle = "#228b22"; ctx.beginPath(); ctx.arc(drawX, s.y - 5, 12, 0, Math.PI*2); ctx.fill();
+        } else if (s.type === 1) { // 家
+            ctx.fillRect(drawX - 12, s.y - 12, 24, 24);
+        } else { // モブ
+            ctx.beginPath(); ctx.arc(drawX, s.y, 8, 0, Math.PI*2); ctx.fill();
+        }
+    });
+
+    // 車
+    ctx.save();
+    ctx.translate(carX, canvas.height - 100);
+    ctx.fillStyle = level >= 4 ? "#FFD700" : level >= 3 ? "#00FFFF" : level >= 2 ? "#FF4500" : "#FFFFFF";
+    ctx.fillRect(-15, -20, 30, 45);
+    ctx.fillStyle = "#333"; ctx.fillRect(-12, -12, 24, 10);
+    
+    if (level >= 2) { // サイドパーツ
+        ctx.fillStyle = "#000"; ctx.fillRect(-18, -5, 3, 20); ctx.fillRect(15, -5, 3, 20);
+    }
+    if (level >= 3) { // ウィング
+        ctx.fillStyle = "#111"; ctx.fillRect(-22, 15, 44, 8);
+    }
+    ctx.restore();
+}
+draw();
+</script>
+</body>
+</html>
